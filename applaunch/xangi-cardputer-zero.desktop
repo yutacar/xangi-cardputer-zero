@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=xangi
+Comment=CardputerZero xangi AI Client
+Exec=/usr/bin/xangi-cardputer-zero
+Icon=share/images/xangi.png
+Terminal=false
+Categories=Utility;
+StartupNotify=false

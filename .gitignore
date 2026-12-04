@@ -1,0 +1,20 @@
+# Environment / secrets
+.env
+bridge/.env
+*.env.local
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Audio / temporary files
+*.wav
+*.pcm
+*.log
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
