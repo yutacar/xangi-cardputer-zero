@@ -289,6 +289,10 @@ class EvdevKeyboardReader:
                 if ctrl and key_name == "KEY_R":
                     self.event_queue.put(KeyEvent("ctrl_r"))
                     continue
+                if ctrl and key_name == "KEY_P":
+                    if event.value == 1:
+                        self.event_queue.put(KeyEvent("take_photo"))
+                    continue
                 if (ctrl and key_name in ("KEY_J", "KEY_SPACE")) or key_name in (
                     "KEY_LEFTALT",
                     "KEY_RIGHTALT",

@@ -123,6 +123,10 @@ class AppConfig:
     power_save_timeout_sec: float = 60.0
     device_id: str = ""
     ssh_user: str = "pi"
+    camera_enabled: str = "auto"
+    camera_width: int = 640
+    camera_height: int = 480
+    camera_quality: int = 80
 
     @classmethod
     def from_env(cls, env_file: str | None = None) -> "AppConfig":
@@ -204,4 +208,8 @@ class AppConfig:
             power_save_timeout_sec=float(os.environ.get("CPZ_POWER_SAVE_SEC", "60.0")),
             device_id=resolve_device_id(os.environ.get("CPZ_DEVICE_ID", "")),
             ssh_user=re.sub(r"[^a-zA-Z0-9._-]", "", os.environ.get("CPZ_SSH_USER", "pi").strip()) or "pi",
+            camera_enabled=os.environ.get("CPZ_CAMERA_ENABLED", "auto").strip().lower() or "auto",
+            camera_width=int(os.environ.get("CPZ_CAMERA_WIDTH", "640")),
+            camera_height=int(os.environ.get("CPZ_CAMERA_HEIGHT", "480")),
+            camera_quality=int(os.environ.get("CPZ_CAMERA_QUALITY", "80")),
         )

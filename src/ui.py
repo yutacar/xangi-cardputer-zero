@@ -68,6 +68,9 @@ class UiState:
     editing_setting_label: str = ""
     editing_setting_value: str = ""
     editing_setting_secret: bool = False
+    camera_available: bool = False
+    photo_path: str = ""
+    photo_capturing: bool = False
 
 
 def resolve_font_path(preferred_path: str = "") -> str | None:
@@ -163,6 +166,9 @@ class CardputerUiRenderer:
         self._msg_wrap_cache: dict[tuple[str, str, int], list[str]] = {}
         self._body_char_widths: dict[str, float] = {}
         self._small_char_widths: dict[str, float] = {}
+        # カメラプレビュー縮小画像のキャッシュ（コメント入力時の再リサイズを回避）
+        self._preview_cache_key: tuple[str, float, int, int] | None = None
+        self._preview_cache_img: Image.Image | None = None
         # バッテリー残量キャッシュ（30秒ごとに更新）
         self._battery_cache_text: str = ""
         self._battery_cache_at: float = 0.0
@@ -205,6 +211,8 @@ class CardputerUiRenderer:
             self._draw_sessions_view(draw, state)
         elif state.view_mode == "settings":
             self._draw_settings_view(draw, state)
+        elif state.view_mode == "camera_preview":
+            self._draw_camera_preview_view(image, draw, state)
         else:
             self._draw_chat_view(draw, state)
         return image
@@ -234,6 +242,8 @@ class CardputerUiRenderer:
             title_text = tr(state.ui_language, "sessions_title")
         elif state.view_mode == "settings":
             title_text = tr(state.ui_language, "settings_title")
+        elif state.view_mode == "camera_preview":
+            title_text = tr(state.ui_language, "camera_preview_title")
         else:
             prefix = f"[{state.current_platform}] " if state.current_platform else ""
             title_text = f"{prefix}{state.current_session_title}"
@@ -350,6 +360,10 @@ class CardputerUiRenderer:
             draw.rectangle((self.width - 3, thumb_y, self.width - 1, thumb_y + thumb_h), fill=COLOR_BORDER)
 
         # 下部入力バー（録音中・STT変換中は専用インジケータを表示）
+        self._draw_input_bar(draw, state, input_top)
+
+    def _draw_input_bar(self, draw: ImageDraw.ImageDraw, state: UiState, input_top: int) -> None:
+        """下部入力バー（チャット画面・カメラプレビュー画面共通）を描画する。"""
         if state.is_recording:
             draw.rectangle((0, input_top, self.width, self.height), fill=(96, 22, 28))
             draw.line((0, input_top, self.width, input_top), fill=COLOR_ERROR, width=1)
@@ -390,11 +404,13 @@ class CardputerUiRenderer:
 
     def _draw_sessions_view(self, draw: ImageDraw.ImageDraw, state: UiState) -> None:
         """セッション一覧画面を描画する。"""
-        items: list[tuple[str, str]] = [
-            ("+ New Session", "new"),
+        items: list[tuple[str, str]] = [("+ New Session", "new")]
+        if state.camera_available:
+            items.append((tr(state.ui_language, "menu_take_photo"), "take_photo"))
+        items.extend([
             ("[Settings]", "settings"),
             ("[Quit -> Launcher]", "quit"),
-        ]
+        ])
         for s in state.sessions:
             badge = "*" if s.is_active else ""
             items.append((f"{s.title}{badge}", s.session_id))
@@ -468,3 +484,50 @@ class CardputerUiRenderer:
         else:
             notice = state.status_notice or tr(state.ui_language, "settings_footer")
             draw.text((6, footer_top + 4), truncate_text(notice, self.font_small, self.width - 12), fill=COLOR_TEXT_DIM, font=self.font_small)
+
+    def _draw_camera_preview_view(
+        self,
+        canvas: Image.Image,
+        draw: ImageDraw.ImageDraw,
+        state: UiState,
+    ) -> None:
+        """撮影した写真のプレビューとコメント入力バーを描画する。"""
+        top_y = 22
+        input_h = max(26, self.body_font_size + 12)
+        input_top = self.height - input_h
+        hint_h = 15
+        preview_bottom = input_top - hint_h - 2
+        preview_h = max(32, preview_bottom - top_y)
+        preview_w = self.width - 8
+
+        if state.photo_capturing:
+            msg = tr(state.ui_language, "camera_capturing")
+            draw.text((12, top_y + preview_h // 2 - 6), msg, fill=COLOR_BUSY, font=self.font_body)
+        elif state.photo_path and Path(state.photo_path).is_file():
+            try:
+                mtime = Path(state.photo_path).stat().st_mtime
+                cache_key = (state.photo_path, mtime, preview_w, preview_h)
+                if self._preview_cache_key != cache_key or self._preview_cache_img is None:
+                    with Image.open(state.photo_path) as raw_img:
+                        thumb = raw_img.convert("RGB")
+                        thumb.thumbnail((preview_w, preview_h))
+                        self._preview_cache_img = thumb
+                        self._preview_cache_key = cache_key
+                thumb = self._preview_cache_img
+                x0 = (self.width - thumb.width) // 2
+                y0 = top_y + (preview_h - thumb.height) // 2
+                canvas.paste(thumb, (x0, y0))
+                draw.rectangle((x0, y0, x0 + thumb.width, y0 + thumb.height), outline=COLOR_BORDER, width=1)
+            except Exception as exc:
+                draw.text((8, top_y + 12), truncate_text(str(exc), self.font_small, self.width - 16), fill=COLOR_ERROR, font=self.font_small)
+
+        hint_text = state.status_notice or tr(state.ui_language, "camera_hint")
+        draw.text(
+            (6, preview_bottom + 2),
+            truncate_text(hint_text, self.font_small, self.width - 12),
+            fill=COLOR_BUSY if state.status_notice else COLOR_TEXT_DIM,
+            font=self.font_small,
+        )
+
+        # 下部入力バー（チャット画面と同じ文字/音声入力バーを再利用）
+        self._draw_input_bar(draw, state, input_top)

@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 
 from .audio import AudioRecorder, MockAudioRecorder
+from .camera import CameraController, MockCameraController, cleanup_photo
 from .config import AppConfig, compute_poll_interval, update_env_file
 from .display import DisplayBackend, FramebufferDisplay, KeyEvent, PreviewDisplay
 from .i18n import SUPPORTED_LANGUAGES, tr
@@ -90,6 +91,7 @@ class CardputerXangiApp:
         keyboard_reader: EvdevKeyboardReader | None = None,
         recorder: AudioRecorder | None = None,
         stt_engine: CloudSttEngine | None = None,
+        camera: CameraController | None = None,
     ) -> None:
         self.config = config
         self.client = client
@@ -100,6 +102,15 @@ class CardputerXangiApp:
             device=config.audio_device,
             sample_rate=config.audio_rate,
         )
+        self.camera = camera or CameraController(
+            mode=config.camera_enabled,
+            width=config.camera_width,
+            height=config.camera_height,
+            quality=config.camera_quality,
+        )
+        camera_ok = self.camera.detect()
+        if camera_ok:
+            print(f"[cpz] カメラ検出: backend={self.camera.backend_name}", file=sys.stderr, flush=True)
         self.stt_engine = stt_engine or build_stt_engine(
             provider=config.stt_provider,
             groq_api_key=config.groq_api_key,
@@ -118,7 +129,12 @@ class CardputerXangiApp:
             font_size=config.font_size,
         )
         initial_ime = load_saved_ime_mode() if config.ui_language == "ja" else "en"
-        self.state = UiState(ui_language=config.ui_language, ime_mode=initial_ime)
+        self.state = UiState(
+            ui_language=config.ui_language,
+            ime_mode=initial_ime,
+            camera_available=camera_ok,
+        )
+        self._pending_photo_bytes: bytes | None = None
         self._romaji = RomajiBuffer()
         self._state_lock = threading.Lock()
         self._dirty = threading.Event()
@@ -144,7 +160,12 @@ class CardputerXangiApp:
         if self._sending or self._streaming_sse or self.recorder.is_recording:
             return False
         with self._state_lock:
-            if self.state.is_recording or self.state.is_transcribing:
+            if (
+                self.state.is_recording
+                or self.state.is_transcribing
+                or self.state.photo_capturing
+                or self.state.view_mode == "camera_preview"
+            ):
                 return False
         current = time.monotonic() if now is None else now
         return (current - self._last_activity_at) >= timeout
@@ -264,6 +285,7 @@ class CardputerXangiApp:
                     time.sleep(0.02)
         finally:
             self._stop_event.set()
+            cleanup_photo(self.state.photo_path)
             if self.keyboard_reader is not None:
                 self.keyboard_reader.stop()
             self.display.close()
@@ -429,8 +451,14 @@ class CardputerXangiApp:
                     self.state.status_notice = tr(self.config.ui_language, "fetch_error", err=exc)
                 self.request_redraw()
 
-    def _send_input_async(self, text: str) -> None:
-        """入力テキストをバックグラウンドスレッドで送信する。"""
+    def _send_input_async(
+        self,
+        text: str,
+        image_bytes: bytes | None = None,
+        image_mime: str = "image/jpeg",
+    ) -> None:
+        """入力テキスト（任意で撮影画像付き）をバックグラウンドスレッドで送信する。"""
+        display_text = f"[Photo] {text}" if image_bytes else text
         with self._state_lock:
             session_id = self.state.current_session_id
             platform = self.state.current_platform
@@ -439,7 +467,7 @@ class CardputerXangiApp:
             self.state.status_notice = tr(self.config.ui_language, "sending")
             self.state.scroll_offset = 0
             # 送信直後に画面上へ即時反映する
-            self.state.messages.append(ChatMessage(message_id="pending", role="user", content=text))
+            self.state.messages.append(ChatMessage(message_id="pending", role="user", content=display_text))
         self.request_redraw()
 
         def worker() -> None:
@@ -456,8 +484,18 @@ class CardputerXangiApp:
                         self.state.current_session_title = created.title
                         self.state.current_platform = target_platform
 
-                print(f"[cpz] 送信: platform={target_platform} session={target_id} text={text!r}", file=sys.stderr, flush=True)
-                resp = self.client.send_message(target_id, target_platform, text)
+                print(
+                    f"[cpz] 送信: platform={target_platform} session={target_id} image={len(image_bytes) if image_bytes else 0}B text={text!r}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                resp = self.client.send_message(
+                    target_id,
+                    target_platform,
+                    text,
+                    image_bytes=image_bytes,
+                    image_mime=image_mime,
+                )
                 print(f"[cpz] 送信完了: {resp}", file=sys.stderr, flush=True)
                 self._poll_failures = 0
 
@@ -757,8 +795,153 @@ class CardputerXangiApp:
             self._handle_sessions_key(ev)
         elif view_mode == "settings":
             self._handle_settings_key(ev)
+        elif view_mode == "camera_preview":
+            self._handle_camera_preview_key(ev)
         else:
             self._handle_chat_key(ev)
+
+    def _capture_photo_async(self) -> None:
+        """カメラで写真を 1 枚撮影し、プレビュー画面へ遷移する。"""
+        with self._state_lock:
+            if not self.state.camera_available:
+                self.state.status_notice = tr(self.config.ui_language, "camera_unavailable")
+                self.request_redraw()
+                return
+            if self.state.photo_capturing:
+                return
+            self.state.photo_capturing = True
+            self.state.view_mode = "camera_preview"
+            self.state.status_notice = ""
+        self.request_redraw()
+
+        def worker() -> None:
+            try:
+                res = self.camera.capture()
+                with self._state_lock:
+                    self._pending_photo_bytes = res.jpeg_bytes
+                    self.state.photo_path = str(res.photo_path)
+                    self.state.photo_capturing = False
+                    self.state.status_notice = ""
+                print(
+                    f"[cpz] 写真撮影完了: backend={res.backend} bytes={len(res.jpeg_bytes)} path={res.photo_path}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+            except Exception as exc:
+                print(f"[cpz] 写真撮影エラー: {exc}", file=sys.stderr, flush=True)
+                with self._state_lock:
+                    self._pending_photo_bytes = None
+                    self.state.photo_path = ""
+                    self.state.photo_capturing = False
+                    self.state.view_mode = "chat"
+                    self.state.status_notice = tr(self.config.ui_language, "camera_error", err=exc)
+            self._touch_activity()
+            self.request_redraw()
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _cancel_camera_preview(self) -> None:
+        """撮影プレビューを破棄してチャット画面へ戻る。"""
+        with self._state_lock:
+            old_path = self.state.photo_path
+            self._pending_photo_bytes = None
+            self.state.photo_path = ""
+            self.state.photo_capturing = False
+            self.state.view_mode = "chat"
+            self.state.status_notice = tr(self.config.ui_language, "cancelled")
+        cleanup_photo(old_path)
+        self.request_redraw()
+
+    def _handle_camera_preview_key(self, ev: KeyEvent) -> None:
+        """写真プレビュー＆コメント入力画面でのキー操作を処理する。"""
+        if ev.kind == "esc":
+            self._cancel_camera_preview()
+            return
+
+        if ev.kind == "take_photo":
+            self._capture_photo_async()
+            return
+
+        if ev.kind == "rec_start":
+            self._start_recording()
+            return
+        if ev.kind == "rec_stop":
+            self._stop_recording_and_transcribe()
+            return
+        if ev.kind == "toggle_rec":
+            self._toggle_recording()
+            return
+
+        if ev.kind == "toggle_ime":
+            if self.config.ui_language != "ja":
+                return
+            with self._state_lock:
+                flushed = self._romaji.flush()
+                if flushed:
+                    if self.state.ime_mode == "kata":
+                        flushed = hiragana_to_katakana(flushed)
+                    self.state.input_text += flushed
+                self.state.ime_pending = ""
+                cur_idx = IME_MODE_CYCLE.index(self.state.ime_mode) if self.state.ime_mode in IME_MODE_CYCLE else 0
+                self.state.ime_mode = IME_MODE_CYCLE[(cur_idx + 1) % len(IME_MODE_CYCLE)]
+                new_mode = self.state.ime_mode
+            save_ime_mode(new_mode)
+            self.request_redraw()
+            return
+
+        if ev.kind == "backspace":
+            with self._state_lock:
+                if self.state.ime_mode in ("jp", "kata") and self._romaji.backspace():
+                    self.state.ime_pending = self._romaji.pending
+                else:
+                    self.state.input_text = self.state.input_text[:-1]
+            self.request_redraw()
+            return
+
+        if ev.kind == "char":
+            with self._state_lock:
+                # 入力欄が空のときに R を押すと撮り直し
+                if not self.state.input_text and not self.state.ime_pending and ev.text.lower() == "r":
+                    do_retake = True
+                else:
+                    do_retake = False
+                    if self.state.ime_mode in ("jp", "kata"):
+                        committed = self._romaji.feed(ev.text)
+                        if committed:
+                            if self.state.ime_mode == "kata":
+                                committed = hiragana_to_katakana(committed)
+                            self.state.input_text += committed
+                        self.state.ime_pending = self._romaji.pending
+                    else:
+                        self.state.input_text += ev.text
+            if do_retake:
+                self._capture_photo_async()
+            else:
+                self.request_redraw()
+            return
+
+        if ev.kind == "enter":
+            with self._state_lock:
+                if self.state.photo_capturing or self._sending:
+                    return
+                flushed = self._romaji.flush()
+                if flushed:
+                    if self.state.ime_mode == "kata":
+                        flushed = hiragana_to_katakana(flushed)
+                    self.state.input_text += flushed
+                self.state.ime_pending = ""
+                comment = self.state.input_text.strip() or tr(self.config.ui_language, "camera_default_prompt")
+                photo_bytes = self._pending_photo_bytes
+                old_path = self.state.photo_path
+                self.state.input_text = ""
+                self._pending_photo_bytes = None
+                self.state.photo_path = ""
+                self.state.view_mode = "chat"
+            cleanup_photo(old_path)
+            if photo_bytes:
+                self._send_input_async(comment, image_bytes=photo_bytes, image_mime="image/jpeg")
+            else:
+                self.request_redraw()
 
     def _handle_chat_key(self, ev: KeyEvent) -> None:
         """チャット画面でのキー入力を処理する。"""
@@ -773,6 +956,10 @@ class CardputerXangiApp:
         if ev.kind == "ctrl_r":
             self._poll_failures = 0
             threading.Thread(target=self._refresh_current_session, kwargs={"silent": False}, daemon=True).start()
+            return
+
+        if ev.kind == "take_photo":
+            self._capture_photo_async()
             return
 
         if ev.kind == "up":
@@ -883,8 +1070,8 @@ class CardputerXangiApp:
 
         if ev.kind == "down" or (ev.kind == "char" and ev.text.lower() == "x"):
             with self._state_lock:
-                # 0="+ New Session", 1="[Settings]", 2="[Quit -> Launcher]", 3..=セッション一覧
-                max_idx = len(self.state.sessions) + 2
+                fixed_count = 4 if self.state.camera_available else 3
+                max_idx = len(self.state.sessions) + fixed_count - 1
                 self.state.selected_session_index = min(max_idx, self.state.selected_session_index + 1)
             self.request_redraw()
             return
@@ -893,23 +1080,31 @@ class CardputerXangiApp:
             with self._state_lock:
                 idx = self.state.selected_session_index
                 sessions = list(self.state.sessions)
+                has_cam = self.state.camera_available
             if idx == 0:
                 threading.Thread(target=self._create_and_open_session, daemon=True).start()
-            elif idx == 1:
-                self._open_settings_view()
-            elif idx == 2:
-                self.stop()
-            elif 3 <= idx <= len(sessions) + 2:
-                target_id = sessions[idx - 3].session_id
-                threading.Thread(target=self._open_session, args=(target_id,), daemon=True).start()
+            elif has_cam and idx == 1:
+                self._capture_photo_async()
+            else:
+                settings_idx = 2 if has_cam else 1
+                quit_idx = 3 if has_cam else 2
+                sess_offset = 4 if has_cam else 3
+                if idx == settings_idx:
+                    self._open_settings_view()
+                elif idx == quit_idx:
+                    self.stop()
+                elif sess_offset <= idx < sess_offset + len(sessions):
+                    target_id = sessions[idx - sess_offset].session_id
+                    threading.Thread(target=self._open_session, args=(target_id,), daemon=True).start()
             return
 
         if ev.kind == "backspace" or (ev.kind == "char" and ev.text.lower() == "d"):
             with self._state_lock:
                 idx = self.state.selected_session_index
                 sessions = list(self.state.sessions)
-            if 3 <= idx <= len(sessions) + 2:
-                target = sessions[idx - 3]
+                sess_offset = 4 if self.state.camera_available else 3
+            if sess_offset <= idx < sess_offset + len(sessions):
+                target = sessions[idx - sess_offset]
                 threading.Thread(
                     target=self._close_session_async,
                     args=(target.session_id, target.title),
@@ -1170,6 +1365,16 @@ def main() -> int:
         if args.mock
         else AudioRecorder(device=config.audio_device, sample_rate=config.audio_rate)
     )
+    camera: CameraController = (
+        MockCameraController(available=True)
+        if args.mock
+        else CameraController(
+            mode=config.camera_enabled,
+            width=config.camera_width,
+            height=config.camera_height,
+            quality=config.camera_quality,
+        )
+    )
 
     app = CardputerXangiApp(
         config=config,
@@ -1178,6 +1383,7 @@ def main() -> int:
         event_queue=event_queue,
         keyboard_reader=keyboard_reader,
         recorder=recorder,
+        camera=camera,
     )
 
     def _handle_signal(_signum: int, _frame: object) -> None:

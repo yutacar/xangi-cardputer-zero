@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import re
 import threading
@@ -346,24 +347,37 @@ class XangiClient:
                 return self._request_json("DELETE", f"/api/sessions/{quoted_id}", None, timeout=8.0)
             raise
 
-    def send_message(self, session_id: str, platform: str, text: str) -> dict:
-        """セッション種別（web / discord）に応じてメッセージを送信する。"""
+    def send_message(
+        self,
+        session_id: str,
+        platform: str,
+        text: str,
+        image_bytes: bytes | None = None,
+        image_mime: str = "image/jpeg",
+    ) -> dict:
+        """セッション種別（web / discord）に応じてメッセージ（任意で画像添付）を送信する。"""
         cleaned_text = text.strip()
         if not cleaned_text:
             raise ValueError("送信テキストが空です")
 
         if platform == "web":
-            payload = {
+            payload: dict[str, object] = {
                 "appSessionId": session_id,
                 "source": self.source_name,
                 "text": cleaned_text,
             }
+            if image_bytes:
+                payload["image"] = {
+                    "mimeType": image_mime,
+                    "dataBase64": base64.b64encode(image_bytes).decode("ascii"),
+                }
+            timeout_sec = 25.0 if image_bytes else 10.0
             try:
                 return self._request_json(
                     "POST",
                     self.inbox_path,
                     payload,
-                    timeout=10.0,
+                    timeout=timeout_sec,
                 )
             except RuntimeError as exc:
                 # 母艦側が専用エンドポイント未導入(404)の場合のみ既存 /api/terminal/inbox へフォールバックする
@@ -372,7 +386,7 @@ class XangiClient:
                         "POST",
                         "/api/terminal/inbox",
                         payload,
-                        timeout=10.0,
+                        timeout=timeout_sec,
                     )
                 raise
 
