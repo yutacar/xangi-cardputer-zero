@@ -127,6 +127,7 @@ class AppConfig:
     camera_width: int = 640
     camera_height: int = 480
     camera_quality: int = 80
+    camera_rotation: int = 180
 
     @classmethod
     def from_env(cls, env_file: str | None = None) -> "AppConfig":
@@ -212,4 +213,5 @@ class AppConfig:
             camera_width=int(os.environ.get("CPZ_CAMERA_WIDTH", "640")),
             camera_height=int(os.environ.get("CPZ_CAMERA_HEIGHT", "480")),
             camera_quality=int(os.environ.get("CPZ_CAMERA_QUALITY", "80")),
+            camera_rotation=int(os.environ.get("CPZ_CAMERA_ROTATION", "180")),
         )

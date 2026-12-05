@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -71,6 +72,7 @@ class UiState:
     camera_available: bool = False
     photo_path: str = ""
     photo_capturing: bool = False
+    live_frame_bytes: bytes | None = None
 
 
 def resolve_font_path(preferred_path: str = "") -> str | None:
@@ -211,6 +213,8 @@ class CardputerUiRenderer:
             self._draw_sessions_view(draw, state)
         elif state.view_mode == "settings":
             self._draw_settings_view(draw, state)
+        elif state.view_mode == "camera_live":
+            self._draw_camera_live_view(image, draw, state)
         elif state.view_mode == "camera_preview":
             self._draw_camera_preview_view(image, draw, state)
         else:
@@ -242,6 +246,8 @@ class CardputerUiRenderer:
             title_text = tr(state.ui_language, "sessions_title")
         elif state.view_mode == "settings":
             title_text = tr(state.ui_language, "settings_title")
+        elif state.view_mode == "camera_live":
+            title_text = tr(state.ui_language, "camera_live_title")
         elif state.view_mode == "camera_preview":
             title_text = tr(state.ui_language, "camera_preview_title")
         else:
@@ -484,6 +490,44 @@ class CardputerUiRenderer:
         else:
             notice = state.status_notice or tr(state.ui_language, "settings_footer")
             draw.text((6, footer_top + 4), truncate_text(notice, self.font_small, self.width - 12), fill=COLOR_TEXT_DIM, font=self.font_small)
+
+    def _draw_camera_live_view(
+        self,
+        canvas: Image.Image,
+        draw: ImageDraw.ImageDraw,
+        state: UiState,
+    ) -> None:
+        """ライブファインダー（MJPEG リアルタイム映像）とシャッターガイドを描画する。"""
+        top_y = 22
+        footer_top = self.height - 20
+        preview_h = max(32, footer_top - top_y - 2)
+        preview_w = self.width - 8
+
+        if state.live_frame_bytes:
+            try:
+                with Image.open(io.BytesIO(state.live_frame_bytes)) as raw_img:
+                    raw_img.draft("RGB", (preview_w, preview_h))
+                    thumb = raw_img.convert("RGB")
+                    thumb.thumbnail((preview_w, preview_h))
+                x0 = (self.width - thumb.width) // 2
+                y0 = top_y + (preview_h - thumb.height) // 2
+                canvas.paste(thumb, (x0, y0))
+                draw.rectangle((x0, y0, x0 + thumb.width, y0 + thumb.height), outline=COLOR_ACCENT, width=1)
+            except Exception:
+                pass
+        else:
+            msg = tr(state.ui_language, "camera_starting")
+            draw.text((12, top_y + preview_h // 2 - 6), msg, fill=COLOR_BUSY, font=self.font_body)
+
+        draw.rectangle((0, footer_top, self.width, self.height), fill=COLOR_INPUT_BG)
+        draw.line((0, footer_top, self.width, footer_top), fill=COLOR_BORDER, width=1)
+        hint = state.status_notice or tr(state.ui_language, "camera_live_hint")
+        draw.text(
+            (6, footer_top + 4),
+            truncate_text(hint, self.font_small, self.width - 12),
+            fill=COLOR_TEXT,
+            font=self.font_small,
+        )
 
     def _draw_camera_preview_view(
         self,

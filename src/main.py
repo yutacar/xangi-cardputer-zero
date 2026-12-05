@@ -107,6 +107,7 @@ class CardputerXangiApp:
             width=config.camera_width,
             height=config.camera_height,
             quality=config.camera_quality,
+            rotation=config.camera_rotation,
         )
         camera_ok = self.camera.detect()
         if camera_ok:
@@ -164,7 +165,7 @@ class CardputerXangiApp:
                 self.state.is_recording
                 or self.state.is_transcribing
                 or self.state.photo_capturing
-                or self.state.view_mode == "camera_preview"
+                or self.state.view_mode in ("camera_live", "camera_preview")
             ):
                 return False
         current = time.monotonic() if now is None else now
@@ -285,6 +286,7 @@ class CardputerXangiApp:
                     time.sleep(0.02)
         finally:
             self._stop_event.set()
+            self.camera.stop_live_stream()
             cleanup_photo(self.state.photo_path)
             if self.keyboard_reader is not None:
                 self.keyboard_reader.stop()
@@ -795,10 +797,79 @@ class CardputerXangiApp:
             self._handle_sessions_key(ev)
         elif view_mode == "settings":
             self._handle_settings_key(ev)
+        elif view_mode == "camera_live":
+            self._handle_camera_live_key(ev)
         elif view_mode == "camera_preview":
             self._handle_camera_preview_key(ev)
         else:
             self._handle_chat_key(ev)
+
+    def _open_camera_finder(self) -> None:
+        """ライブファインダー（camera_live）を起動し、未対応環境のみ静止画撮影へフォールバックする。"""
+        with self._state_lock:
+            if not self.state.camera_available:
+                self.state.status_notice = tr(self.config.ui_language, "camera_unavailable")
+                self.request_redraw()
+                return
+            self.state.view_mode = "camera_live"
+            self.state.live_frame_bytes = None
+            self.state.status_notice = ""
+        self.request_redraw()
+
+        last_frame_at = 0.0
+
+        def on_frame(jpeg_bytes: bytes) -> None:
+            nonlocal last_frame_at
+            now = time.monotonic()
+            # 描画負荷を抑えるため最大約 8fps でフレーム更新する
+            if now - last_frame_at < 0.12:
+                return
+            last_frame_at = now
+            with self._state_lock:
+                if self.state.view_mode != "camera_live":
+                    return
+                self.state.live_frame_bytes = jpeg_bytes
+            self.request_redraw()
+
+        if not self.camera.start_live_stream(on_frame, fps=6):
+            # ライブストリーム非対応環境（fswebcam のみ等）は従来の静止画撮影へフォールバック
+            self._capture_photo_async()
+
+    def _handle_camera_live_key(self, ev: KeyEvent) -> None:
+        """ライブファインダー画面でのシャッター・キャンセル操作を処理する。"""
+        if ev.kind == "esc":
+            self.camera.stop_live_stream()
+            with self._state_lock:
+                self.state.live_frame_bytes = None
+                self.state.view_mode = "chat"
+                self.state.status_notice = tr(self.config.ui_language, "cancelled")
+            self.request_redraw()
+            return
+
+        if ev.kind == "enter" or (ev.kind == "char" and ev.text == " "):
+            with self._state_lock:
+                frame = self.state.live_frame_bytes
+            if frame:
+                self.camera.stop_live_stream()
+                try:
+                    res = self.camera.save_frame_as_photo(frame)
+                    with self._state_lock:
+                        self._pending_photo_bytes = res.jpeg_bytes
+                        self.state.photo_path = str(res.photo_path)
+                        self.state.live_frame_bytes = None
+                        self.state.photo_capturing = False
+                        self.state.view_mode = "camera_preview"
+                        self.state.status_notice = ""
+                    print(
+                        f"[cpz] ファインダーから写真確定: bytes={len(res.jpeg_bytes)} path={res.photo_path}",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+                    self.request_redraw()
+                    return
+                except Exception as exc:
+                    print(f"[cpz] ライブフレーム保存失敗、静止画撮影へフォールバック: {exc}", file=sys.stderr, flush=True)
+            self._capture_photo_async()
 
     def _capture_photo_async(self) -> None:
         """カメラで写真を 1 枚撮影し、プレビュー画面へ遷移する。"""
@@ -859,7 +930,7 @@ class CardputerXangiApp:
             return
 
         if ev.kind == "take_photo":
-            self._capture_photo_async()
+            self._open_camera_finder()
             return
 
         if ev.kind == "rec_start":
@@ -915,7 +986,7 @@ class CardputerXangiApp:
                     else:
                         self.state.input_text += ev.text
             if do_retake:
-                self._capture_photo_async()
+                self._open_camera_finder()
             else:
                 self.request_redraw()
             return
@@ -959,7 +1030,7 @@ class CardputerXangiApp:
             return
 
         if ev.kind == "take_photo":
-            self._capture_photo_async()
+            self._open_camera_finder()
             return
 
         if ev.kind == "up":
@@ -1084,7 +1155,7 @@ class CardputerXangiApp:
             if idx == 0:
                 threading.Thread(target=self._create_and_open_session, daemon=True).start()
             elif has_cam and idx == 1:
-                self._capture_photo_async()
+                self._open_camera_finder()
             else:
                 settings_idx = 2 if has_cam else 1
                 quit_idx = 3 if has_cam else 2
@@ -1373,6 +1444,7 @@ def main() -> int:
             width=config.camera_width,
             height=config.camera_height,
             quality=config.camera_quality,
+            rotation=config.camera_rotation,
         )
     )
 
