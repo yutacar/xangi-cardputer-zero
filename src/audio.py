@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import array
+import math
 import os
 import shutil
 import subprocess
@@ -34,12 +36,30 @@ def cleanup_wav(path: Path | None) -> None:
 
 @dataclass(frozen=True)
 class RecordingResult:
-    """録音完了時の結果（WAV パス・録音秒数・有効データサイズ）。"""
+    """録音完了時の結果（WAV パス・録音秒数・有効データサイズ・音量レベル）。"""
 
     wav_path: Path | None
     duration_sec: float
     pcm_bytes: int
     skipped_too_short: bool = False
+    rms_level: float = 0.0
+    peak_level: int = 0
+
+
+def compute_pcm16_levels(pcm: bytes) -> tuple[float, int]:
+    """16-bit signed LE PCM の平均音量（RMS）とピーク振幅を算出する。"""
+    if len(pcm) < 2:
+        return 0.0, 0
+    samples = array.array("h")
+    samples.frombytes(pcm[: (len(pcm) // 2) * 2])
+    if not samples:
+        return 0.0, 0
+    peak = max(abs(min(samples)), abs(max(samples)))
+    # 長時間録音でも低 CPU で概算するため最大 4000 サンプルへ間引いて RMS を計算
+    step = max(1, len(samples) // 4000)
+    sampled = samples[::step]
+    rms = math.sqrt(sum(s * s for s in sampled) / float(len(sampled)))
+    return round(rms, 1), int(peak)
 
 
 class AudioRecorder:
@@ -208,6 +228,8 @@ class AudioRecorder:
         pcm_duration = (len(pcm) / float(bytes_per_sec)) if bytes_per_sec > 0 else elapsed
         duration = max(pcm_duration, 0.0)
 
+        rms_level, peak_level = compute_pcm16_levels(pcm)
+
         if duration < self.min_duration_sec:
             cleanup_wav(self.wav_path)
             return RecordingResult(
@@ -215,6 +237,8 @@ class AudioRecorder:
                 duration_sec=duration,
                 pcm_bytes=len(pcm),
                 skipped_too_short=True,
+                rms_level=rms_level,
+                peak_level=peak_level,
             )
 
         self.wav_path.parent.mkdir(parents=True, exist_ok=True)
@@ -229,6 +253,8 @@ class AudioRecorder:
             duration_sec=duration,
             pcm_bytes=len(pcm),
             skipped_too_short=False,
+            rms_level=rms_level,
+            peak_level=peak_level,
         )
 
 

@@ -94,23 +94,31 @@ def wrap_text_by_width(
     text: str,
     font: ImageFont.FreeTypeFont | ImageFont.ImageFont,
     max_width: int,
+    char_width_cache: dict[str, float] | None = None,
 ) -> list[str]:
-    """ピクセル幅を実測して日本語・英語混在テキストを折り返す。"""
+    """文字幅キャッシュを用いて O(N) で日本語・英語混在テキストを折り返す。"""
+    cache = char_width_cache if char_width_cache is not None else {}
     lines: list[str] = []
     for paragraph in (text or "").splitlines() or [""]:
         if not paragraph:
             lines.append("")
             continue
-        current = ""
+        current_chars: list[str] = []
+        current_w = 0.0
         for ch in paragraph:
-            trial = current + ch
-            if font.getlength(trial) <= max_width or not current:
-                current = trial
+            ch_w = cache.get(ch)
+            if ch_w is None:
+                ch_w = float(font.getlength(ch))
+                cache[ch] = ch_w
+            if current_w + ch_w <= max_width or not current_chars:
+                current_chars.append(ch)
+                current_w += ch_w
             else:
-                lines.append(current)
-                current = ch
-        if current:
-            lines.append(current)
+                lines.append("".join(current_chars))
+                current_chars = [ch]
+                current_w = ch_w
+        if current_chars:
+            lines.append("".join(current_chars))
     return lines
 
 
@@ -148,10 +156,13 @@ class CardputerUiRenderer:
         resolved = resolve_font_path(font_path)
         self.font_small = load_font(resolved, self.small_font_size)
         self.font_body = load_font(resolved, self.body_font_size)
-        # テキスト折り返し結果のキャッシュ（キー入力時の再計算を回避して高速化）
+        # テキスト折り返し結果のキャッシュ（全体 + メッセージ単位 + 文字幅）
         self._wrap_cache_key: tuple[object, ...] | None = None
         self._wrap_cache_rows: list[tuple[str, tuple[int, int, int]]] = []
         self._last_assistant_start_row: int | None = None
+        self._msg_wrap_cache: dict[tuple[str, str, int], list[str]] = {}
+        self._body_char_widths: dict[str, float] = {}
+        self._small_char_widths: dict[str, float] = {}
         # バッテリー残量キャッシュ（30秒ごとに更新）
         self._battery_cache_text: str = ""
         self._battery_cache_at: float = 0.0
@@ -256,14 +267,30 @@ class CardputerUiRenderer:
                 last_assistant_start = len(wrapped_rows)
             prefix = "You: " if msg.role == "user" else "xangi: "
             color = COLOR_USER if msg.role == "user" else COLOR_ASSISTANT
-            lines = wrap_text_by_width(prefix + cleaned_content, self.font_body, max_text_w)
-            while lines and not lines[-1].strip():
-                lines.pop()
+            msg_key = (msg.role, cleaned_content, max_text_w)
+            lines = self._msg_wrap_cache.get(msg_key)
+            if lines is None:
+                lines = wrap_text_by_width(
+                    prefix + cleaned_content,
+                    self.font_body,
+                    max_text_w,
+                    self._body_char_widths,
+                )
+                while lines and not lines[-1].strip():
+                    lines.pop()
+                if len(self._msg_wrap_cache) >= 128:
+                    self._msg_wrap_cache.clear()
+                self._msg_wrap_cache[msg_key] = lines
             for line in lines:
                 wrapped_rows.append((line, color))
 
         if state.status_notice:
-            notice_lines = wrap_text_by_width(f"* {state.status_notice.rstrip()}", self.font_small, max_text_w)
+            notice_lines = wrap_text_by_width(
+                f"* {state.status_notice.rstrip()}",
+                self.font_small,
+                max_text_w,
+                self._small_char_widths,
+            )
             for line in notice_lines:
                 wrapped_rows.append((line, COLOR_BUSY))
 

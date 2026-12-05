@@ -168,6 +168,64 @@ class TestPowerSaveMode(unittest.TestCase):
             self.assertFalse(fb.is_sleeping)
             self.assertEqual((bl_dir / "brightness").read_text(encoding="utf-8"), "65")
 
+    def test_wake_key_event_recovers_from_sleep_without_side_effects(self) -> None:
+        app_cls = _import_app_class()
+        disp = DummyDisplay()
+        app = app_cls(
+            config=_make_config(timeout_sec=10.0),
+            client=DummyClient(),  # type: ignore[arg-type]
+            display=disp,  # type: ignore[arg-type]
+            event_queue=queue.Queue(),
+        )
+        app._enter_power_save()
+        app._handle_key_event(KeyEvent(kind="wake"))
+        self.assertFalse(app._is_power_saving)
+        self.assertEqual(disp.wake_calls, 1)
+        self.assertEqual(app.state.input_text, "")
+
+        # 通常時の wake イベントは入力欄に一切影響しないこと
+        app._handle_key_event(KeyEvent(kind="wake"))
+        self.assertEqual(app.state.input_text, "")
+
+    def test_silent_refresh_skips_redraw_when_unchanged(self) -> None:
+        from src.xangi_client import ChatMessage, SessionDetail
+
+        class FixedClient:
+            def get_session_detail(self, session_id: str, limit: int = 30) -> SessionDetail:
+                return SessionDetail(
+                    session_id=session_id,
+                    title="CardputerZero",
+                    platform="web",
+                    messages=[ChatMessage(message_id="m1", role="assistant", content="hello")],
+                )
+
+        app_cls = _import_app_class()
+        disp = DummyDisplay()
+        app = app_cls(
+            config=_make_config(timeout_sec=60.0),
+            client=FixedClient(),  # type: ignore[arg-type]
+            display=disp,  # type: ignore[arg-type]
+            event_queue=queue.Queue(),
+        )
+        app.state.current_session_id = "s1"
+        app.state.current_session_title = "CardputerZero"
+        app.state.current_platform = "web"
+        app.state.connection_status = "online"
+        app.state.messages = [ChatMessage(message_id="m1", role="assistant", content="hello")]
+        app._dirty.clear()
+
+        app._refresh_current_session(silent=True)
+        self.assertFalse(app._dirty.is_set())
+
+    def test_pcm16_level_calculation(self) -> None:
+        import struct
+        from src.audio import compute_pcm16_levels
+
+        pcm = struct.pack("<4h", 1000, -1000, 1000, -1000)
+        rms, peak = compute_pcm16_levels(pcm)
+        self.assertEqual(rms, 1000.0)
+        self.assertEqual(peak, 1000)
+
 
 if __name__ == "__main__":
     unittest.main()

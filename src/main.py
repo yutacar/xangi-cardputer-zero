@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import replace
 import json
 import os
 import queue
@@ -243,8 +244,20 @@ class CardputerXangiApp:
 
                 if not self._is_power_saving and self._dirty.is_set():
                     self._dirty.clear()
+                    # ロック保持時間を最小化するためスナップショットを取得してから描画する
                     with self._state_lock:
-                        frame = self.renderer.render(self.state)
+                        snapshot = replace(
+                            self.state,
+                            messages=list(self.state.messages),
+                            sessions=list(self.state.sessions),
+                            settings_items=list(self.state.settings_items),
+                        )
+                        had_focus_req = snapshot.focus_latest_assistant_top
+                        self.state.focus_latest_assistant_top = False
+                    frame = self.renderer.render(snapshot)
+                    if had_focus_req:
+                        with self._state_lock:
+                            self.state.scroll_offset = snapshot.scroll_offset
                     self.display.render(frame)
 
                 if isinstance(self.display, PreviewDisplay):
@@ -271,12 +284,15 @@ class CardputerXangiApp:
             with self._state_lock:
                 session_id = self.state.current_session_id
                 view_mode = self.state.view_mode
+                busy_voice = self.state.is_recording or self.state.is_transcribing
             if (
                 not self._is_power_saving
                 and view_mode == "chat"
                 and session_id
                 and not self._sending
                 and not self._streaming_sse
+                and not busy_voice
+                and not self.recorder.is_recording
             ):
                 self._refresh_current_session(silent=True)
 
@@ -365,8 +381,15 @@ class CardputerXangiApp:
                     file=sys.stderr,
                     flush=True,
                 )
+            changed = not silent
             with self._state_lock:
                 if self.state.current_session_id == session_id:
+                    prev_sig = [
+                        (m.message_id, m.role, m.content) for m in self.state.messages
+                    ]
+                    new_sig = [
+                        (m.message_id, m.role, m.content) for m in detail.messages
+                    ]
                     prev_assistant_ids = [
                         (m.message_id, m.content) for m in self.state.messages if m.role == "assistant"
                     ]
@@ -374,6 +397,15 @@ class CardputerXangiApp:
                         (m.message_id, m.content) for m in detail.messages if m.role == "assistant"
                     ]
                     assistant_updated = bool(new_assistant_ids) and (new_assistant_ids != prev_assistant_ids)
+                    new_conn = "busy" if self._sending else "online"
+
+                    if (
+                        new_sig != prev_sig
+                        or self.state.current_session_title != detail.title
+                        or self.state.current_platform != detail.platform
+                        or self.state.connection_status != new_conn
+                    ):
+                        changed = True
 
                     self.state.current_session_title = detail.title
                     self.state.current_platform = detail.platform
@@ -381,10 +413,13 @@ class CardputerXangiApp:
                     if assistant_updated or not silent:
                         # 新着返答が届いたとき／セッションを開いたときは最新返答の書き出し行へフォーカス
                         self.state.focus_latest_assistant_top = True
-                    self.state.connection_status = "busy" if self._sending else "online"
+                    self.state.connection_status = new_conn
                     if not self._sending:
+                        if self.state.status_notice:
+                            changed = True
                         self.state.status_notice = ""
-            self.request_redraw()
+            if changed:
+                self.request_redraw()
         except Exception as exc:
             self._poll_failures += 1
             print(f"[cpz] セッション詳細取得エラー (連続{self._poll_failures}回): {exc}", file=sys.stderr, flush=True)
@@ -634,7 +669,7 @@ class CardputerXangiApp:
                     return
 
                 print(
-                    f"[cpz] 録音完了: {rec.duration_sec:.2f}s ({rec.pcm_bytes} bytes) -> {rec.wav_path}",
+                    f"[cpz] 録音完了: {rec.duration_sec:.2f}s ({rec.pcm_bytes} bytes, rms={rec.rms_level}, peak={rec.peak_level}) -> {rec.wav_path}",
                     file=sys.stderr,
                     flush=True,
                 )
@@ -711,6 +746,9 @@ class CardputerXangiApp:
         wake_fn = getattr(self.display, "wake_display", None)
         if callable(wake_fn):
             wake_fn()
+
+        if ev.kind == "wake":
+            return
 
         with self._state_lock:
             view_mode = self.state.view_mode

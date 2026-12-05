@@ -239,21 +239,28 @@ class EvdevKeyboardReader:
                 if key_name in ("KEY_LEFTSHIFT", "KEY_RIGHTSHIFT"):
                     with self._mod_lock:
                         self._shift_down = event.value != 0
+                    if event.value == 1:
+                        self.event_queue.put(KeyEvent("wake"))
                     continue
                 if key_name in ("KEY_LEFTCTRL", "KEY_RIGHTCTRL"):
                     with self._mod_lock:
                         self._ctrl_down = event.value != 0
+                    if event.value == 1:
+                        self.event_queue.put(KeyEvent("wake"))
                     continue
                 # CardputerZero の青い記号修飾キー (KEY_CD)
                 if key_name == "KEY_CD":
                     with self._mod_lock:
                         self._sym_down = event.value != 0
+                    if event.value == 1:
+                        self.event_queue.put(KeyEvent("wake"))
                     continue
 
                 # ESC キーは短押しで "esc"、0.7秒以上の長押しで即座に "quit" を発行する
                 if key_name == "KEY_ESC":
                     if event.value == 1:
                         self._start_esc_long_press_timer()
+                        self.event_queue.put(KeyEvent("wake"))
                     elif event.value == 0:
                         fired = self._cancel_esc_long_press_timer()
                         if not fired:
@@ -325,6 +332,9 @@ class EvdevKeyboardReader:
                         self.event_queue.put(KeyEvent("char", NORMAL_CHAR_MAP[key_name].upper()))
                 elif key_name in NORMAL_CHAR_MAP:
                     self.event_queue.put(KeyEvent("char", NORMAL_CHAR_MAP[key_name]))
+                elif event.value == 1:
+                    # 未マップの物理キー押下でも省エネ復帰できるよう通知する
+                    self.event_queue.put(KeyEvent("wake"))
         except OSError:
             pass
         finally:

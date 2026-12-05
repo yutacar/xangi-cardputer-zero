@@ -96,7 +96,7 @@ class FramebufferDisplay:
         return self._sleeping
 
     def sleep_display(self, backlight_root: Path | None = None) -> None:
-        """バックライト消灯とフレームバッファのブランクを行い省エネ状態へ移行する。"""
+        """バックライト消灯のみを行い安全に省エネ状態へ移行する（LCD ハング防止のため FB_BLANK_POWERDOWN は使わない）。"""
         if self._sleeping:
             return
         bl_root = backlight_root or Path("/sys/class/backlight")
@@ -111,20 +111,6 @@ class FramebufferDisplay:
                         brightness.write_text("0", encoding="utf-8")
                 except (OSError, ValueError):
                     pass
-
-        # FBIOBLANK (0x4611), FB_BLANK_POWERDOWN (4)
-        if self._fd >= 0:
-            try:
-                fcntl.ioctl(self._fd, 0x4611, 4)
-            except OSError:
-                pass
-
-        blank_path = Path("/sys/class/graphics/fb0/blank")
-        try:
-            if blank_path.exists():
-                blank_path.write_text("1", encoding="utf-8")
-        except OSError:
-            pass
 
         self._sleeping = True
 
