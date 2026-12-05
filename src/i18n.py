@@ -51,6 +51,7 @@ _MESSAGES: dict[str, dict[str, str]] = {
         "camera_error": "Camera error: {err}",
         "camera_hint": "Comment/F1  Enter:Send  R:Retake  Esc:Cancel",
         "camera_default_prompt": "Please describe this image.",
+        "i2c_recovered": "I2C bus recovered (grove_fun=0)",
     },
     "ja": {
         "sessions_title": "Sessions (Enter:選択)",
@@ -87,6 +88,7 @@ _MESSAGES: dict[str, dict[str, str]] = {
         "camera_error": "カメラエラー: {err}",
         "camera_hint": "コメント/F1  Enter:送信  R:撮直  Esc:取消",
         "camera_default_prompt": "この画像を見て簡潔に説明してください。",
+        "i2c_recovered": "I2Cバスを自動復旧しました (grove_fun=0)",
     },
     "zh": {
         "sessions_title": "会话列表 (Enter:选择)",
@@ -123,6 +125,7 @@ _MESSAGES: dict[str, dict[str, str]] = {
         "camera_error": "摄像头错误: {err}",
         "camera_hint": "备注/F1  Enter:发送  R:重拍  Esc:取消",
         "camera_default_prompt": "请简要描述这张图片。",
+        "i2c_recovered": "已自动恢复 I2C 总线 (grove_fun=0)",
     },
 }
 

@@ -17,6 +17,7 @@ from .audio import AudioRecorder, MockAudioRecorder
 from .camera import CameraController, MockCameraController, cleanup_photo
 from .config import AppConfig, compute_poll_interval, update_env_file
 from .display import DisplayBackend, FramebufferDisplay, KeyEvent, PreviewDisplay
+from .health_guard import I2CBusHealthGuard
 from .i18n import SUPPORTED_LANGUAGES, tr
 from .input_evdev import EvdevKeyboardReader
 from .romaji import RomajiBuffer, hiragana_to_katakana
@@ -148,6 +149,7 @@ class CardputerXangiApp:
         self._last_clock = ""
         self._last_activity_at: float = time.monotonic()
         self._is_power_saving: bool = False
+        self._i2c_guard = I2CBusHealthGuard(check_interval_sec=15.0, failure_threshold=2)
 
     def _touch_activity(self) -> None:
         """ユーザー操作や応答受信の最終時刻を更新する。"""
@@ -305,6 +307,15 @@ class CardputerXangiApp:
                 interval = compute_poll_interval(self.config.poll_interval_sec, self._poll_failures)
             if self._stop_event.wait(interval):
                 break
+            if not self._is_power_saving and self._i2c_guard.check_and_recover():
+                print(
+                    "[cpz] 内蔵 i2c-1 バス異常を検知したため grove_fun=0 へ自動復旧しました",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                with self._state_lock:
+                    self.state.status_notice = tr(self.config.ui_language, "i2c_recovered")
+                self.request_redraw()
             with self._state_lock:
                 session_id = self.state.current_session_id
                 view_mode = self.state.view_mode
