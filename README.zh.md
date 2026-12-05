@@ -20,6 +20,9 @@
   - **Voice AutoSend（默认开启）**：语音识别完成后自动发送（可在 `[Settings]` 中切换开关）。
   - 录音前 API Key 检查：未配置密钥时不开始录音并提示前往 `[Settings]` 设置。
 - **应用内 `[Settings]` 设置界面**：支持配置语言、xangi URL、Token、STT 提供商、自动发送、API Key（全程以 `********` 掩码显示）和字体大小，`.env` 以 `0600` 权限安全保存。
+- **摄像头自动检测与实时取景拍照（`Ctrl+P`）**：自动识别 CSI（`rpicam-vid`/`rpicam-still`）或 USB/V4L2 摄像头（无摄像头机型零开销），在 320×170 屏幕上实时预览（默认 180° 正立矫正），拍摄后可用文字或 `F1` 语音附加备注发送给 `xangi`。
+- **自动省电模式**：无操作超时（`CPZ_POWER_SAVE_SEC`，默认 `60` 秒）后自动熄灭背光并暂停后台轮询，按任意实体键即可可靠唤醒。
+- **多设备识别（`CPZ_DEVICE_ID`）**：自动发送固定设备标识（`X-CPZ-Device-Id`），配合主机网桥实现多台 CardputerZero 与 DHCP IP 变化的自动追踪。
 
 ## 安装步骤（CardputerZero 设备端）
 
@@ -53,6 +56,7 @@ REMOTE_USER=pi REMOTE_HOST=<CardputerZero-IP> ./scripts/deploy.sh
 | `Enter` | 发送消息 / 确认选择 |
 | `F1`（按住） | 按键通话（松开后自动识别并发送） |
 | `Ctrl+M` | 切换开始/停止录音 |
+| `Ctrl+P` | 打开实时相机取景器（`Enter`/`Space` 拍照 → 输入备注或 `F1` 语音 → `Enter` 发送，`R` 重拍） |
 | `F` / `X` 或 `↑` / `↓` | 菜单上下移动 / 输入框为空时滚动聊天记录 |
 | `Alt` / `Ctrl+J` | 切换输入模式 `[A] → [あ] → [ア]`（仅日文模式） |
 | `Tab` | 打开菜单（`+ New Session`、`[Settings]`、`[Quit -> Launcher]`、未关闭会话） |

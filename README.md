@@ -20,6 +20,9 @@ A lightweight Framebuffer UI and Cloud STT client for using the **xangi** AI ass
   - **Voice AutoSend (default: ON)**: Automatically sends transcribed text immediately (toggleable in `[Settings]`).
   - Pre-recording API key check: Prompts you to configure an API key in `[Settings]` before recording if unset.
 - **In-App `[Settings]`**: Configure Language, xangi URL, Token, STT Provider, Voice AutoSend, API Keys (masked as `********`), and Font Size with `chmod 600` `.env` persistence.
+- **Auto-Detected Camera & Live Viewfinder (`Ctrl+P`)**: Automatically detects CSI (`rpicam-vid`/`rpicam-still`) or USB/V4L2 cameras (zero overhead on camera-less units), displays a live 180°-corrected viewfinder on the 320×170 LCD, and lets you attach text or voice (`F1`) comments before sending to `xangi`.
+- **Automatic Power-Save Mode**: Turns off the backlight and pauses background polling after idle timeout (`CPZ_POWER_SAVE_SEC`, default `60`s); wakes reliably on any physical key press.
+- **Multi-Device ID (`CPZ_DEVICE_ID`)**: Automatically sends a stable device ID (`X-CPZ-Device-Id`) so the host bridge can track multiple CardputerZero units and DHCP IP changes.
 
 ## Architecture
 
@@ -65,6 +68,7 @@ REMOTE_USER=pi REMOTE_HOST=<CardputerZero-IP> ./scripts/deploy.sh
 | `Enter` | Send message / Confirm selection |
 | `F1` (hold) | Push-to-Talk voice input (auto-sends on release when Voice AutoSend is ON) |
 | `Ctrl+M` | Toggle recording start/stop |
+| `Ctrl+P` | Open live camera viewfinder (`Enter`/`Space` to shoot, add comment/voice, `Enter` to send, `R` to retake) |
 | `F` / `X` or `↑` / `↓` | Move up/down in menus, or scroll chat when input is empty |
 | `Alt` / `Ctrl+J` | Switch keyboard mode `[A] → [あ] → [ア]` (Japanese mode only) |
 | `Tab` | Open menu (`+ New Session`, `[Settings]`, `[Quit -> Launcher]`, open sessions) |

@@ -20,6 +20,9 @@ M5Stack **CardputerZero**（Raspberry Pi CM0 / ARM64 / RAM 512MB / 320×170 LCD�
   - **Voice AutoSend（既定 ON）**: 音声認識完了と同時に自動送信（`[Settings]` で ON/OFF 切替可）。
   - 録音前の API キー設定チェック（未設定時は録音せず設定画面を案内）。
 - **アプリ内 `[Settings]` 画面**: Language・URL・トークン・STT プロバイダ・Voice AutoSend・API キー（`********` 完全マスク）・フォントサイズを実機上で設定可能（`.env` は `0600` 保存）。
+- **カメラ自動検出＆ライブファインダー撮影（`Ctrl+P`）**: CSI（`rpicam-vid`/`rpicam-still`）または USB/V4L2 カメラを自動検出（非搭載機には影響ゼロ）。正立（既定 180° 回転）のリアルタイムファインダーを見ながら撮影し、文字または `F1` 音声でコメントを添えて `xangi` へ送信可能。
+- **自動省エネモード**: 無操作タイマー（`CPZ_POWER_SAVE_SEC`、既定 `60` 秒）でバックライト消灯＆ポーリング停止。任意の物理キー押下で確実に復帰。
+- **複数台識別（`CPZ_DEVICE_ID`）**: 端末固有の ID（`X-CPZ-Device-Id`）を自動送信し、母艦側で複数台 CardputerZero と DHCP による IP 変化を自動追従。
 
 ## セットアップ（CardputerZero 実機）
 
@@ -53,6 +56,7 @@ REMOTE_USER=pi REMOTE_HOST=<CardputerZeroのIP> ./scripts/deploy.sh
 | `Enter` | メッセージ送信 / 選択確定 |
 | `F1`（押しっぱなし） | Push-to-Talk 録音（離すと文字起こし→自動送信） |
 | `Ctrl+M` | トグル録音開始／停止 |
+| `Ctrl+P` | カメラ・ライブファインダー起動（`Enter`/`Space` で撮影→コメント/音声入力→`Enter` で送信、`R` で撮り直し） |
 | `F` / `X` または `↑` / `↓` | メニュー上下移動 / 会話ログスクロール（入力欄が空のとき） |
 | `Alt` / `Ctrl+J` | 入力モード切替 `[A] → [あ] → [ア]`（日本語モード時のみ） |
 | `Tab` | メニュー（`+ New Session`・`[Settings]`・`[Quit -> Launcher]`・オープン中セッション） |
