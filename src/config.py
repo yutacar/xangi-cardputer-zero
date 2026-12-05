@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
+import re
+import socket
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -59,6 +63,23 @@ def update_env_file(env_path: Path, updates: dict[str, str]) -> None:
         os.environ[key] = val
 
 
+def resolve_device_id(explicit: str = "", machine_id_path: Path = Path("/etc/machine-id")) -> str:
+    """複数台 CardputerZero を識別するための安定したデバイス ID を生成・正規化する。"""
+    cleaned = re.sub(r"[^a-zA-Z0-9._-]", "", (explicit or "").strip())[:32]
+    if cleaned:
+        return cleaned
+    seed = ""
+    try:
+        if machine_id_path.is_file():
+            seed = machine_id_path.read_text(encoding="utf-8").strip()
+    except OSError:
+        seed = ""
+    if not seed:
+        seed = f"{socket.gethostname()}-{uuid.getnode()}"
+    digest = hashlib.sha256(seed.encode("utf-8")).hexdigest()[:8]
+    return f"cpz-{digest}"
+
+
 def compute_poll_interval(base_interval: float, consecutive_failures: int, max_interval: float = 30.0) -> float:
     """連続失敗回数に応じた指数バックオフ待機時間（秒）を返す。"""
     base = max(1.0, float(base_interval))
@@ -100,6 +121,8 @@ class AppConfig:
     source_name: str
     default_session_title: str
     power_save_timeout_sec: float = 60.0
+    device_id: str = ""
+    ssh_user: str = "pi"
 
     @classmethod
     def from_env(cls, env_file: str | None = None) -> "AppConfig":
@@ -179,4 +202,6 @@ class AppConfig:
             source_name=os.environ.get("CPZ_SOURCE_NAME", "cardputer-zero").strip() or "cardputer-zero",
             default_session_title=os.environ.get("CPZ_SESSION_TITLE", "CardputerZero").strip() or "CardputerZero",
             power_save_timeout_sec=float(os.environ.get("CPZ_POWER_SAVE_SEC", "60.0")),
+            device_id=resolve_device_id(os.environ.get("CPZ_DEVICE_ID", "")),
+            ssh_user=re.sub(r"[^a-zA-Z0-9._-]", "", os.environ.get("CPZ_SSH_USER", "pi").strip()) or "pi",
         )

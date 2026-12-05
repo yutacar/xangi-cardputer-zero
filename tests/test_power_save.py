@@ -226,6 +226,30 @@ class TestPowerSaveMode(unittest.TestCase):
         self.assertEqual(rms, 1000.0)
         self.assertEqual(peak, 1000)
 
+    def test_device_id_and_client_headers(self) -> None:
+        from src.config import resolve_device_id
+        from src.xangi_client import XangiClient
+
+        with tempfile.TemporaryDirectory() as tmp:
+            mid = Path(tmp) / "machine-id"
+            mid.write_text("0123456789abcdef0123456789abcdef\n", encoding="utf-8")
+            auto_id = resolve_device_id("", machine_id_path=mid)
+            self.assertTrue(auto_id.startswith("cpz-"))
+            self.assertEqual(auto_id, resolve_device_id("", machine_id_path=mid))
+
+        self.assertEqual(resolve_device_id("cpz-living!@#"), "cpz-living")
+
+        client = XangiClient(
+            base_url="http://127.0.0.1:8795",
+            token="tok",
+            device_id="cpz-desk",
+            ssh_user="pi",
+        )
+        headers = client._build_headers({"Accept": "application/json"})
+        self.assertEqual(headers["X-CPZ-Device-Id"], "cpz-desk")
+        self.assertEqual(headers["X-CPZ-Device-User"], "pi")
+        self.assertEqual(headers["Authorization"], "Bearer tok")
+
 
 if __name__ == "__main__":
     unittest.main()

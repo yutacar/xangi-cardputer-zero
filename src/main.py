@@ -989,6 +989,8 @@ class CardputerXangiApp:
                 token=self.config.xangi_token,
                 source_name=self.config.source_name,
                 inbox_path=self.config.xangi_inbox_path,
+                device_id=self.config.device_id,
+                ssh_user=self.config.ssh_user,
             )
         self.stt_engine = build_stt_engine(
             provider=self.config.stt_provider,
@@ -1137,6 +1139,8 @@ def main() -> int:
             token=config.xangi_token,
             source_name=config.source_name,
             inbox_path=config.xangi_inbox_path,
+            device_id=config.device_id,
+            ssh_user=config.ssh_user,
         )
     )
 

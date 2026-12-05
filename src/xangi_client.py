@@ -179,12 +179,27 @@ class XangiClient:
         token: str = "",
         source_name: str = "cardputer-zero",
         inbox_path: str = "/api/cardputer/inbox",
+        device_id: str = "",
+        ssh_user: str = "pi",
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.token = token.strip()
         self.source_name = source_name
         normalized_inbox = inbox_path.strip() or "/api/cardputer/inbox"
         self.inbox_path = normalized_inbox if normalized_inbox.startswith("/") else f"/{normalized_inbox}"
+        self.device_id = device_id.strip()
+        self.ssh_user = ssh_user.strip() or "pi"
+
+    def _build_headers(self, extra: dict[str, str] | None = None) -> dict[str, str]:
+        """認証および複数台識別ヘッダを付与した HTTP ヘッダ辞書を構築する。"""
+        headers = dict(extra or {})
+        if self.token:
+            headers["Authorization"] = f"Bearer {self.token}"
+        if self.device_id:
+            headers["X-CPZ-Device-Id"] = self.device_id
+        if self.ssh_user:
+            headers["X-CPZ-Device-User"] = self.ssh_user
+        return headers
 
     def _request_json(
         self,
@@ -195,9 +210,7 @@ class XangiClient:
     ) -> dict:
         """HTTP リクエストを送信して JSON レスポンスを返す。"""
         data = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else None
-        headers = {"Content-Type": "application/json"}
-        if self.token:
-            headers["Authorization"] = f"Bearer {self.token}"
+        headers = self._build_headers({"Content-Type": "application/json"})
 
         url = f"{self.base_url}{path}"
         req = urllib.request.Request(url, data=data, method=method, headers=headers)
@@ -383,9 +396,7 @@ class XangiClient:
     ) -> None:
         """xangi の SSE (/api/events/stream) を購読し、turn.complete / agent.error までコールバックへ渡す。"""
         url = events_url if events_url.startswith(("http://", "https://")) else f"{self.base_url}{events_url}"
-        headers = {"Accept": "text/event-stream"}
-        if self.token:
-            headers["Authorization"] = f"Bearer {self.token}"
+        headers = self._build_headers({"Accept": "text/event-stream"})
 
         req = urllib.request.Request(url, method="GET", headers=headers)
         with urllib.request.urlopen(req, timeout=timeout) as resp:
