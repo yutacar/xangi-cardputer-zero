@@ -69,6 +69,15 @@ class TestCardputerStorePackaging(unittest.TestCase):
         self.assertGreaterEqual(height, 64)
         self.assertEqual(bit_depth, 8, "APPLaunch は 8-bit PNG が必須です")
 
+        # ストア必須の 320x170 8-bit PNG スクリーンショットがすべて揃っていること
+        self.assertGreaterEqual(len(store["screenshots"]), 1)
+        for rel_shot in store["screenshots"]:
+            shot_path = ROOT / rel_shot
+            self.assertTrue(shot_path.is_file(), f"Screenshot missing: {shot_path}")
+            sw, sh, sbit, _ = _read_png_ihdr(shot_path)
+            self.assertEqual((sw, sh), (320, 170), f"320x170 required: {shot_path}")
+            self.assertEqual(sbit, 8)
+
         # .desktop エントリが Battleship 準拠の APPLaunch 相対パスであること
         desktop_path = ROOT / "applaunch" / f"{pkg}.desktop"
         self.assertTrue(desktop_path.is_file())
