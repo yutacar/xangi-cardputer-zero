@@ -1,0 +1,20 @@
+{
+  "package_name": "xangi-cardputer-zero",
+  "app_name": "xangi",
+  "bin_name": "xangi-cardputer-zero",
+  "version": "1.0.0",
+  "store": {
+    "title": "xangi",
+    "summary": "Lightweight AI assistant client with Cloud STT, live camera viewfinder, and SSE streaming",
+    "description": "A lightweight 320x170 Framebuffer AI assistant client for M5Stack CardputerZero connecting to xangi. Features real-time SSE streaming, Push-to-Talk Cloud STT (Groq / Gemini / OpenAI), auto-detected CSI/USB camera with live viewfinder and photo Q&A, automatic power-save mode, multi-device ID tracking, i2c-1 bus self-recovery guard, and 3-language UI (English / Japanese / Chinese).",
+    "categories": [
+      "Radio & Comms",
+      "System Tools"
+    ],
+    "screenshots": [
+      "screenshots/chat.png",
+      "screenshots/settings.png"
+    ],
+    "icon": "applaunch/xangi-cardputer-zero.png"
+  }
+}

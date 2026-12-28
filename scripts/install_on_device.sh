@@ -44,10 +44,12 @@ sudo chmod +x "${BIN_PATH}"
 
 echo "==> 6. APPLaunch 用のアイコンと .desktop を登録します"
 sudo mkdir -p "${APPLAUNCH_APPS_DIR}" "${APPLAUNCH_IMAGES_DIR}"
-if [[ -f "${APP_DIR}/applaunch/xangi.png" ]]; then
-  sudo cp "${APP_DIR}/applaunch/xangi.png" "${APPLAUNCH_IMAGES_DIR}/xangi.png"
+if [[ -f "${APP_DIR}/applaunch/xangi-cardputer-zero.png" ]]; then
+  sudo cp "${APP_DIR}/applaunch/xangi-cardputer-zero.png" "${APPLAUNCH_IMAGES_DIR}/xangi-cardputer-zero.png"
+elif [[ -f "${APP_DIR}/applaunch/xangi.png" ]]; then
+  sudo cp "${APP_DIR}/applaunch/xangi.png" "${APPLAUNCH_IMAGES_DIR}/xangi-cardputer-zero.png"
 else
-  sudo /usr/bin/python3 "${APP_DIR}/scripts/generate_icon.py" "${APPLAUNCH_IMAGES_DIR}/xangi.png"
+  sudo /usr/bin/python3 "${APP_DIR}/scripts/generate_icon.py" "${APPLAUNCH_IMAGES_DIR}/xangi-cardputer-zero.png"
 fi
 sudo cp "${APP_DIR}/applaunch/xangi-cardputer-zero.desktop" "${APPLAUNCH_APPS_DIR}/xangi-cardputer-zero.desktop"
 
