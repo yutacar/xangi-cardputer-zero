@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# cardputer.cc (CardputerZero Store) 提出用の arm64 .deb パッケージをビルドするスクリプト
+# cardputer.cc (CardputerZero Store) 提出用の arm64 .deb パッケージをビルドするスクリプト（Battleship 構成準拠）
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -13,28 +13,34 @@ fi
 
 PKG_NAME="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["package_name"])' "${MANIFEST}")"
 VERSION="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "${MANIFEST}")"
-BIN_NAME="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["bin_name"])' "${MANIFEST}")"
 ARCH="arm64"
+MAINTAINER="yutacar <yutacar@users.noreply.github.com>"
 
 STAGE_DIR="$(mktemp -d)"
 chmod 0755 "${STAGE_DIR}"
 trap 'rm -rf "${STAGE_DIR}"' EXIT
 
-APP_INSTALL_DIR="${STAGE_DIR}/usr/lib/${PKG_NAME}"
+APPLAUNCH_DIR="${STAGE_DIR}/usr/share/APPLaunch"
+APP_LIB_DIR="${STAGE_DIR}/usr/lib/${PKG_NAME}"
+DOC_DIR="${STAGE_DIR}/usr/share/doc/${PKG_NAME}"
+
 mkdir -p \
   "${STAGE_DIR}/DEBIAN" \
   "${STAGE_DIR}/usr/bin" \
-  "${APP_INSTALL_DIR}/src" \
-  "${STAGE_DIR}/usr/share/APPLaunch/applications" \
-  "${STAGE_DIR}/usr/share/APPLaunch/share/images"
+  "${APP_LIB_DIR}/src" \
+  "${APPLAUNCH_DIR}/bin" \
+  "${APPLAUNCH_DIR}/applications" \
+  "${APPLAUNCH_DIR}/share/images" \
+  "${DOC_DIR}"
 
-# 1. Python ソースコードと設定テンプレートを配置（__pycache__ 除外）
-cp "${ROOT_DIR}/src/"*.py "${APP_INSTALL_DIR}/src/"
-cp "${ROOT_DIR}/.env.example" "${APP_INSTALL_DIR}/.env.example"
-cp "${ROOT_DIR}/LICENSE" "${APP_INSTALL_DIR}/LICENSE"
+# 1. Python ソースコード・設定テンプレート・ドキュメントを配置
+cp "${ROOT_DIR}/src/"*.py "${APP_LIB_DIR}/src/"
+cp "${ROOT_DIR}/.env.example" "${APP_LIB_DIR}/.env.example"
+cp "${ROOT_DIR}/README.md" "${DOC_DIR}/README.md"
+cp "${ROOT_DIR}/LICENSE" "${DOC_DIR}/LICENSE"
 
-# 2. ユーザー書き込み可能な ~/.config/xangi-cardputer-zero/.env を使う起動ラッパー
-cat > "${STAGE_DIR}/usr/bin/${BIN_NAME}" <<'EOF'
+# 2. APPLaunch ラッパー（Exec=bin/xangi-cardputer-zero-launch）と /usr/bin シンボリックリンク
+cat > "${APPLAUNCH_DIR}/bin/${PKG_NAME}-launch" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 APP_DIR="/usr/lib/xangi-cardputer-zero"
@@ -53,18 +59,21 @@ fi
 cd "${APP_DIR}"
 exec /usr/bin/python3 -m src.main --env "${ENV_FILE}" "$@"
 EOF
-chmod 0755 "${STAGE_DIR}/usr/bin/${BIN_NAME}"
+chmod 0755 "${APPLAUNCH_DIR}/bin/${PKG_NAME}-launch"
+ln -s "/usr/share/APPLaunch/bin/${PKG_NAME}-launch" "${STAGE_DIR}/usr/bin/${PKG_NAME}"
 
 # 3. APPLaunch 用 .desktop と 8-bit PNG アイコン（パッケージ名プレフィックス準拠）
 cp "${ROOT_DIR}/applaunch/${PKG_NAME}.desktop" \
-   "${STAGE_DIR}/usr/share/APPLaunch/applications/${PKG_NAME}.desktop"
+   "${APPLAUNCH_DIR}/applications/${PKG_NAME}.desktop"
 cp "${ROOT_DIR}/applaunch/${PKG_NAME}.png" \
-   "${STAGE_DIR}/usr/share/APPLaunch/share/images/${PKG_NAME}.png"
+   "${APPLAUNCH_DIR}/share/images/${PKG_NAME}.png"
 chmod 0644 \
-  "${STAGE_DIR}/usr/share/APPLaunch/applications/${PKG_NAME}.desktop" \
-  "${STAGE_DIR}/usr/share/APPLaunch/share/images/${PKG_NAME}.png"
+  "${APPLAUNCH_DIR}/applications/${PKG_NAME}.desktop" \
+  "${APPLAUNCH_DIR}/share/images/${PKG_NAME}.png" \
+  "${DOC_DIR}/README.md" \
+  "${DOC_DIR}/LICENSE"
 
-# 4. DEBIAN/control（依存パッケージを自動解決）
+# 4. DEBIAN/control（Battleship と同じ Maintainer メール規約・依存パッケージ定義）
 INSTALLED_SIZE="$(du -sk "${STAGE_DIR}/usr" | awk '{print $1}')"
 cat > "${STAGE_DIR}/DEBIAN/control" <<EOF
 Package: ${PKG_NAME}
@@ -73,7 +82,7 @@ Section: utils
 Priority: optional
 Architecture: ${ARCH}
 Installed-Size: ${INSTALLED_SIZE}
-Maintainer: yutacar <1263312+yutacar@users.noreply.github.com>
+Maintainer: ${MAINTAINER}
 Depends: python3, python3-pil, python3-evdev, python3-numpy, alsa-utils, fonts-noto-cjk
 Homepage: https://github.com/yutacar/xangi-cardputer-zero
 Description: Lightweight xangi AI assistant client for M5Stack CardputerZero
@@ -82,18 +91,8 @@ Description: Lightweight xangi AI assistant client for M5Stack CardputerZero
  viewfinder with photo Q&A, automatic power-save mode, and 3-language UI.
 EOF
 
-# 5. DEBIAN/postinst（デバイス権限グループを安全に付与）
-cat > "${STAGE_DIR}/DEBIAN/postinst" <<'EOF'
-#!/usr/bin/env bash
-set -e
-if id -u pi >/dev/null 2>&1; then
-  usermod -aG video,input,audio pi 2>/dev/null || true
-fi
-exit 0
-EOF
-chmod 0755 "${STAGE_DIR}/DEBIAN/postinst"
-
 mkdir -p "${OUT_DIR}"
+rm -f "${OUT_DIR}/${PKG_NAME}_"*".deb"
 DEB_PATH="${OUT_DIR}/${PKG_NAME}_${VERSION}_${ARCH}.deb"
 dpkg-deb --root-owner-group --build "${STAGE_DIR}" "${DEB_PATH}"
 

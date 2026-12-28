@@ -41,6 +41,8 @@ cd "${APP_DIR}"
 exec /usr/bin/python3 -m src.main --env "${APP_DIR}/.env" "\$@"
 EOF
 sudo chmod +x "${BIN_PATH}"
+sudo mkdir -p "/usr/share/APPLaunch/bin"
+sudo ln -sf "${BIN_PATH}" "/usr/share/APPLaunch/bin/xangi-cardputer-zero-launch"
 
 echo "==> 6. APPLaunch 用のアイコンと .desktop を登録します"
 sudo mkdir -p "${APPLAUNCH_APPS_DIR}" "${APPLAUNCH_IMAGES_DIR}"

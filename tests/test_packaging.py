@@ -1,4 +1,4 @@
-"""cardputer.cc 公開用パッケージ規約（app-builder.json・8-bit PNG・.desktop）の検証テスト。"""
+"""cardputer.cc 公開用パッケージ規約（Battleship 構成準拠）の決定論的検証テスト。"""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ def _read_png_ihdr(path: Path) -> tuple[int, int, int, int]:
 
 
 class TestCardputerStorePackaging(unittest.TestCase):
-    """cardputer.cc ストア提出要件を満たしているか決定論的に検証する。"""
+    """cardputer.cc (Battleship 準拠) のストア提出要件を検証する。"""
 
     def test_app_builder_json_and_icon_compliance(self) -> None:
         manifest_path = ROOT / "app-builder.json"
@@ -30,24 +30,50 @@ class TestCardputerStorePackaging(unittest.TestCase):
         pkg = data["package_name"]
         self.assertEqual(pkg, "xangi-cardputer-zero")
         self.assertTrue(pkg[0].islower())
-        self.assertEqual(data["bin_name"], pkg)
-        self.assertIn("store", data)
-        self.assertTrue(data["store"]["summary"])
-        self.assertTrue(data["store"]["categories"])
+        self.assertRegex(data["version"], r"^\d+\.\d+\.\d+-\d+$")
+        self.assertTrue(data.get("description"))
+
+        store = data["store"]
+        self.assertTrue(store["summary"])
+        self.assertTrue(store["description"])
+        self.assertTrue(store["categories"])
+        self.assertEqual(store["license"], "MIT")
+        self.assertEqual(store["author"]["github"], "yutacar")
+        self.assertEqual(len(store["share_code"]), 4)
+
+        # permissions 7 項目がすべて bool で定義されていること
+        expected_perms = {
+            "camera",
+            "microphone",
+            "imu",
+            "network",
+            "additional_hardware",
+            "background_service",
+            "external_display",
+        }
+        self.assertEqual(set(store["permissions"].keys()), expected_perms)
+        for v in store["permissions"].values():
+            self.assertIsInstance(v, bool)
+
+        # 3 言語ローカライズ（en / ja / zh-CN）が揃っていること
+        for loc in ("en", "ja", "zh-CN"):
+            self.assertIn(loc, store["locales"])
+            for field in ("title", "summary", "description"):
+                self.assertTrue(store["locales"][loc].get(field))
 
         # アイコンが存在し、APPLaunch 必須の 8-bit PNG であること
-        icon_path = ROOT / data["store"]["icon"]
+        icon_path = ROOT / store["icon"]
         self.assertTrue(icon_path.is_file(), f"Icon missing: {icon_path}")
         width, height, bit_depth, _color_type = _read_png_ihdr(icon_path)
         self.assertGreaterEqual(width, 64)
         self.assertGreaterEqual(height, 64)
         self.assertEqual(bit_depth, 8, "APPLaunch は 8-bit PNG が必須です")
 
-        # .desktop エントリがパッケージ名プレフィックスと一致していること
+        # .desktop エントリが Battleship 準拠の APPLaunch 相対パスであること
         desktop_path = ROOT / "applaunch" / f"{pkg}.desktop"
         self.assertTrue(desktop_path.is_file())
         desktop_text = desktop_path.read_text(encoding="utf-8")
-        self.assertIn(f"Exec=/usr/bin/{pkg}", desktop_text)
+        self.assertIn(f"Exec=bin/{pkg}-launch", desktop_text)
         self.assertIn(f"Icon=share/images/{pkg}.png", desktop_text)
 
 

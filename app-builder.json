@@ -1,20 +1,52 @@
 {
   "package_name": "xangi-cardputer-zero",
   "app_name": "xangi",
-  "bin_name": "xangi-cardputer-zero",
-  "version": "1.0.0",
+  "version": "1.0.0-1",
+  "description": "Lightweight Framebuffer AI assistant client for CardputerZero connecting to a host xangi instance: real-time SSE streaming, Push-to-Talk Cloud STT (Groq / Gemini / OpenAI), auto-detected CSI/USB camera live viewfinder with photo Q&A, automatic power-save mode, multi-device ID tracking, and 3-language UI (English / Japanese / Simplified Chinese).",
   "store": {
-    "title": "xangi",
-    "summary": "Lightweight AI assistant client with Cloud STT, live camera viewfinder, and SSE streaming",
-    "description": "A lightweight 320x170 Framebuffer AI assistant client for M5Stack CardputerZero connecting to xangi. Features real-time SSE streaming, Push-to-Talk Cloud STT (Groq / Gemini / OpenAI), auto-detected CSI/USB camera with live viewfinder and photo Q&A, automatic power-save mode, multi-device ID tracking, i2c-1 bus self-recovery guard, and 3-language UI (English / Japanese / Chinese).",
+    "summary": "xangi AI client with Cloud STT, live camera Q&A, and SSE streaming.",
+    "description": "A lightweight 320x170 RGB565 Framebuffer client for CardputerZero connecting to a host xangi AI assistant. Supports real-time SSE streaming, Push-to-Talk voice input via Cloud STT (Groq / Gemini / OpenAI) with Voice AutoSend, auto-detected CSI/USB camera live viewfinder for sending photos with text or voice comments, automatic power-save mode, multi-device ID tracking, and i2c-1 bus self-recovery. The UI and voice recognition language switch instantly between English, Japanese, and Simplified Chinese from Settings.",
     "categories": [
       "Radio & Comms",
       "System Tools"
     ],
+    "permissions": {
+      "camera": true,
+      "microphone": true,
+      "imu": false,
+      "network": true,
+      "additional_hardware": false,
+      "background_service": false,
+      "external_display": false
+    },
+    "author": {
+      "display_name": "yutacar",
+      "github": "yutacar"
+    },
+    "license": "MIT",
+    "source_repo": "https://github.com/yutacar/xangi-cardputer-zero",
+    "share_code": "XNGI",
+    "icon": "applaunch/xangi-cardputer-zero.png",
     "screenshots": [
-      "screenshots/chat.png",
-      "screenshots/settings.png"
+      "store/screenshots/chat.png",
+      "store/screenshots/settings.png"
     ],
-    "icon": "applaunch/xangi-cardputer-zero.png"
+    "locales": {
+      "zh-CN": {
+        "title": "xangi",
+        "summary": "轻量级 xangi AI 助手客户端：支持云端语音、相机实时取景拍照问答与 SSE 流式显示。",
+        "description": "专为 CardputerZero 打造的轻量级 320x170 Framebuffer AI 助手客户端，用于连接主机上的 xangi。支持实时 SSE 流式回复、按键通话云端语音识别（Groq / Gemini / OpenAI）与自动发送、自动识别 CSI/USB 摄像头实时取景并附带文字或语音备注提问、自动省电模式、多设备 ID 追踪以及 i2c-1 总线自恢复。界面与语音语言可在设置中即时切换简体中文、日语与英语。"
+      },
+      "en": {
+        "title": "xangi",
+        "summary": "xangi AI client with Cloud STT, live camera Q&A, and SSE streaming.",
+        "description": "A lightweight 320x170 RGB565 Framebuffer client for CardputerZero connecting to a host xangi AI assistant. Supports real-time SSE streaming, Push-to-Talk voice input via Cloud STT (Groq / Gemini / OpenAI) with Voice AutoSend, auto-detected CSI/USB camera live viewfinder for sending photos with text or voice comments, automatic power-save mode, multi-device ID tracking, and i2c-1 bus self-recovery. The UI and voice recognition language switch instantly between English, Japanese, and Simplified Chinese from Settings."
+      },
+      "ja": {
+        "title": "xangi",
+        "summary": "Cloud STT 音声入力・カメラ撮影質問・SSE リアルタイム表示対応の xangi クライアント。",
+        "description": "CardputerZero 向けに設計された超軽量 320x170 Framebuffer 対応の xangi AI アシスタントクライアントです。SSE リアルタイムストリーミング表示、Cloud STT（Groq / Gemini / OpenAI）による F1 音声入力＆自動送信、CSI/USB カメラ自動検出＆ライブファインダーからのコメント付き写真質問、自動省エネモード、複数台 ID 識別、内蔵 i2c-1 バス自己回復に対応。英語・日本語・簡体字中国語を設定画面から即座に切り替え可能です。"
+      }
+    }
   }
 }

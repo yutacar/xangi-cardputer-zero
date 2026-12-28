@@ -14,7 +14,7 @@ from src.xangi_client import ChatMessage
 
 
 def main() -> int:
-    out_dir = ROOT / "screenshots"
+    out_dir = ROOT / "store" / "screenshots"
     out_dir.mkdir(parents=True, exist_ok=True)
     renderer = CardputerUiRenderer(width=320, height=170, font_size=12)
 

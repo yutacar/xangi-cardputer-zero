@@ -2,7 +2,7 @@
 Type=Application
 Name=xangi
 Comment=CardputerZero xangi AI Client
-Exec=/usr/bin/xangi-cardputer-zero
+Exec=bin/xangi-cardputer-zero-launch
 Icon=share/images/xangi-cardputer-zero.png
 Terminal=false
 Categories=Utility;
